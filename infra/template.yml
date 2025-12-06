@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Uptime Monitor (Lambda + DynamoDB + SNS + Schedule)
+
+Globals:
+  Function:
+    Runtime: python3.11
+    Timeout: 30
+    MemorySize: 128
+
+Resources:
+
+  UptimeTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: UptimeMonitorResults
+      AttributeDefinitions:
+        - AttributeName: url
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: N
+      KeySchema:
+        - AttributeName: url
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      BillingMode: PAY_PER_REQUEST
+
+  UptimeTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: UptimeAlertTopic
+
+  UptimeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: UptimeChecker
+      Handler: checker.lambda_handler
+      CodeUri: ../src/
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UptimeTable
+        - Statement:
+            Effect: Allow
+            Action: sns:Publish
+            Resource: !Ref UptimeTopic
+      Environment:
+        Variables:
+          DDB_TABLE: !Ref UptimeTable
+          SNS_TOPIC_ARN: !Ref UptimeTopic
+          MONITOR_URLS: "https://example.com"
+          LATENCY_THRESHOLD_MS: "2000"
+      Events:
+        Every5Min:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+
+Outputs:
+  TableName:
+    Value: !Ref UptimeTable
+  TopicArn:
+    Value: !Ref UptimeTopic
+  FunctionName:
+    Value: !Ref UptimeFunction
